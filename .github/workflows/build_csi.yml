@@ -13,7 +13,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Download Sanny Builder
+      - name: Download Sanny Builder 4
         shell: pwsh
         run: |
           $release = Invoke-RestMethod -Uri "https://api.github.com/repos/sannybuilder/dev/releases/latest"
@@ -31,22 +31,16 @@ jobs:
           New-Item -ItemType Directory -Force -Path "dist" | Out-Null
           $out = Join-Path (Resolve-Path "dist").Path "SpecialSkins.csi"
 
-          # Try SB4 CLI syntax with -Wait
-          Start-Process -FilePath $sanny.FullName -ArgumentList @("compile", "`"$src`"", "`"$out`"", "--mode", "sa") -Wait
-
-          # Fallback to SB3 CLI (-c) if needed
-          if (-not (Test-Path $out) -and -not (Test-Path "SpecialSkins.csi")) {
-            Start-Process -FilePath $sanny.FullName -ArgumentList @("-c", "`"$src`"") -Wait
-          }
-
-          # Move root SpecialSkins.csi to dist/ if created next to source
-          if (Test-Path "SpecialSkins.csi") {
-            Move-Item -Path "SpecialSkins.csi" -Destination $out -Force
+          # Sanny Builder 4 CLI syntax: sanny.exe compile <input> <output> --game sa
+          $proc = Start-Process -FilePath $sanny.FullName -ArgumentList @("compile", "`"$src`"", "`"$out`"", "--game", "sa") -PassThru -NoNewWindow
+          if (-not $proc.WaitForExit(25000)) {
+            $proc.Kill()
+            throw "sanny.exe timed out (opened GUI due to invalid arguments)."
           }
 
           if (-not (Test-Path $out)) {
             Get-ChildItem -Path "sb" -Filter "*.log" -Recurse | ForEach-Object { Get-Content $_.FullName }
-            throw "Compilation failed: SpecialSkins.csi was not generated!"
+            throw "Compilation failed with exit code $($proc.ExitCode)"
           }
 
           Copy-Item "SpecialSkins.fxt" -Destination "dist/SpecialSkins.fxt" -Force
