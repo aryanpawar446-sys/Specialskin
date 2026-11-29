@@ -30,20 +30,42 @@ jobs:
         run: |
           $sanny = Get-ChildItem -Path "sb" -Filter "sanny.exe" -Recurse | Select-Object -First 1
           if (-not $sanny) { throw "sanny.exe not found!" }
+          $sbDir = $sanny.DirectoryName
+
+          # Pre-create settings.ini to skip first-run Language & Splash popups
+          $ini = @"
+          [General]
+          Language=English
+          ShowSplash=0
+          CheckUpdates=0
+          EditMode=sa
+          "@
+          Set-Content -Path (Join-Path $sbDir "settings.ini") -Value $ini -Encoding ASCII
+          $appData4 = Join-Path $env:APPDATA "Sanny Builder 4"
+          New-Item -ItemType Directory -Force -Path $appData4 | Out-Null
+          Set-Content -Path (Join-Path $appData4 "settings.ini") -Value $ini -Encoding ASCII
 
           $src = (Resolve-Path "SpecialSkins.txt").Path
           New-Item -ItemType Directory -Force -Path "dist" | Out-Null
           $out = Join-Path (Resolve-Path "dist").Path "SpecialSkins.csi"
 
-          $proc = Start-Process -FilePath $sanny.FullName -ArgumentList @("compile", "`"$src`"", "`"$out`"", "--game", "sa") -PassThru -NoNewWindow
-          if (-not $proc.WaitForExit(25000)) {
-            $proc.Kill()
-            throw "sanny.exe timed out."
+          # Method 1: SB4 CLI
+          $p1 = Start-Process -FilePath $sanny.FullName -ArgumentList @("compile", "`"$src`"", "`"$out`"", "--game", "sa", "--no-splash") -WorkingDirectory $sbDir -PassThru
+          if (-not $p1.WaitForExit(15000)) { $p1.Kill() }
+
+          # Method 2: Classic -c CLI fallback
+          if (-not (Test-Path $out) -and -not (Test-Path "SpecialSkins.csi")) {
+            $p2 = Start-Process -FilePath $sanny.FullName -ArgumentList @("-c", "`"$src`"", "--no-splash") -WorkingDirectory $sbDir -PassThru
+            if (-not $p2.WaitForExit(15000)) { $p2.Kill() }
+          }
+
+          if (-not (Test-Path $out) -and (Test-Path "SpecialSkins.csi")) {
+            Move-Item -Path "SpecialSkins.csi" -Destination $out -Force
           }
 
           if (-not (Test-Path $out)) {
-            Get-ChildItem -Path "sb" -Filter "*.log" -Recurse | ForEach-Object { Get-Content $_.FullName }
-            throw "Compilation failed with exit code $($proc.ExitCode)"
+            Get-ChildItem -Path $sbDir -Filter "*.log" -Recurse | ForEach-Object { Get-Content $_.FullName }
+            throw "Compilation failed: SpecialSkins.csi was not generated."
           }
 
           Copy-Item "SpecialSkins.fxt" -Destination "dist/SpecialSkins.fxt" -Force
