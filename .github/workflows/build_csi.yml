@@ -32,13 +32,16 @@ jobs:
           if (-not $sanny) { throw "sanny.exe not found!" }
           $sbDir = $sanny.DirectoryName
 
-          # Pre-create settings.ini to skip first-run Language & Splash popups
+          # Create dummy data files & settings.ini so SB4 runs cleanly headless
+          New-Item -ItemType Directory -Force -Path (Join-Path $sbDir "data") | Out-Null
+          Set-Content -Path (Join-Path $sbDir "data\default.dat") -Value "" -Encoding ASCII
+          Set-Content -Path (Join-Path $sbDir "data\gta.dat") -Value "" -Encoding ASCII
+
           $ini = @"
           [General]
           Language=English
           ShowSplash=0
           CheckUpdates=0
-          EditMode=sa
           "@
           Set-Content -Path (Join-Path $sbDir "settings.ini") -Value $ini -Encoding ASCII
           $appData4 = Join-Path $env:APPDATA "Sanny Builder 4"
@@ -49,14 +52,11 @@ jobs:
           New-Item -ItemType Directory -Force -Path "dist" | Out-Null
           $out = Join-Path (Resolve-Path "dist").Path "SpecialSkins.csi"
 
-          # Method 1: SB4 CLI
-          $p1 = Start-Process -FilePath $sanny.FullName -ArgumentList @("compile", "`"$src`"", "`"$out`"", "--game", "sa", "--no-splash") -WorkingDirectory $sbDir -PassThru
-          if (-not $p1.WaitForExit(15000)) { $p1.Kill() }
-
-          # Method 2: Classic -c CLI fallback
-          if (-not (Test-Path $out) -and -not (Test-Path "SpecialSkins.csi")) {
-            $p2 = Start-Process -FilePath $sanny.FullName -ArgumentList @("-c", "`"$src`"", "--no-splash") -WorkingDirectory $sbDir -PassThru
-            if (-not $p2.WaitForExit(15000)) { $p2.Kill() }
+          # Sanny Builder 4 exact CLI syntax: --compile <input> <output> --mode sa
+          $p = Start-Process -FilePath $sanny.FullName -ArgumentList @("--compile", "`"$src`"", "`"$out`"", "--mode", "sa", "--no-splash") -WorkingDirectory $sbDir -PassThru
+          if (-not $p.WaitForExit(20000)) {
+            $p.Kill()
+            throw "sanny.exe timed out."
           }
 
           if (-not (Test-Path $out) -and (Test-Path "SpecialSkins.csi")) {
@@ -65,7 +65,7 @@ jobs:
 
           if (-not (Test-Path $out)) {
             Get-ChildItem -Path $sbDir -Filter "*.log" -Recurse | ForEach-Object { Get-Content $_.FullName }
-            throw "Compilation failed: SpecialSkins.csi was not generated."
+            throw "Compilation failed (ExitCode: $($p.ExitCode))"
           }
 
           Copy-Item "SpecialSkins.fxt" -Destination "dist/SpecialSkins.fxt" -Force
