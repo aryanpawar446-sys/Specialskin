@@ -1,0 +1,41 @@
+name: Compile SpecialSkins.csi
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build-cleo:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download Sanny Builder CLI
+        shell: pwsh
+        run: |
+          $release = Invoke-RestMethod -Uri "https://api.github.com/repos/sannybuilder/dev/releases/latest"
+          $asset = $release.assets | Where-Object { $_.name -like "*.zip" } | Select-Object -First 1
+          Invoke-WebRequest -Uri $asset.browser_download_url -OutFile "sb.zip"
+          Expand-Archive -Path "sb.zip" -DestinationPath "sb" -Force
+
+      - name: Compile SpecialSkins.txt to SpecialSkins.csi
+        shell: pwsh
+        run: |
+          $sanny = Get-ChildItem -Path "sb" -Filter "sanny.exe" -Recurse | Select-Object -First 1
+          if (-not $sanny) { throw "sanny.exe not found in release archive" }
+          New-Item -ItemType Directory -Force -Path "dist" | Out-Null
+          & $sanny.FullName compile "SpecialSkins.txt" "dist/SpecialSkins.csi" --mode sa
+          if (-not (Test-Path "dist/SpecialSkins.csi")) {
+            & $sanny.FullName -c "SpecialSkins.txt" "dist/SpecialSkins.csi"
+          }
+          Copy-Item "SpecialSkins.fxt" -Destination "dist/SpecialSkins.fxt"
+
+      - name: Upload Compiled CLEO Mod
+        uses: actions/upload-artifact@v4
+        with:
+          name: SpecialSkins-CLEO
+          path: dist/
+          
