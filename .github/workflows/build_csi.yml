@@ -13,7 +13,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Download Sanny Builder CLI
+      - name: Download Sanny Builder
         shell: pwsh
         run: |
           $release = Invoke-RestMethod -Uri "https://api.github.com/repos/sannybuilder/dev/releases/latest"
@@ -25,13 +25,32 @@ jobs:
         shell: pwsh
         run: |
           $sanny = Get-ChildItem -Path "sb" -Filter "sanny.exe" -Recurse | Select-Object -First 1
-          if (-not $sanny) { throw "sanny.exe not found in release archive" }
+          if (-not $sanny) { throw "sanny.exe not found!" }
+
+          $src = (Resolve-Path "SpecialSkins.txt").Path
           New-Item -ItemType Directory -Force -Path "dist" | Out-Null
-          & $sanny.FullName compile "SpecialSkins.txt" "dist/SpecialSkins.csi" --mode sa
-          if (-not (Test-Path "dist/SpecialSkins.csi")) {
-            & $sanny.FullName -c "SpecialSkins.txt" "dist/SpecialSkins.csi"
+          $out = Join-Path (Resolve-Path "dist").Path "SpecialSkins.csi"
+
+          # Try SB4 CLI syntax with -Wait
+          Start-Process -FilePath $sanny.FullName -ArgumentList @("compile", "`"$src`"", "`"$out`"", "--mode", "sa") -Wait
+
+          # Fallback to SB3 CLI (-c) if needed
+          if (-not (Test-Path $out) -and -not (Test-Path "SpecialSkins.csi")) {
+            Start-Process -FilePath $sanny.FullName -ArgumentList @("-c", "`"$src`"") -Wait
           }
-          Copy-Item "SpecialSkins.fxt" -Destination "dist/SpecialSkins.fxt"
+
+          # Move root SpecialSkins.csi to dist/ if created next to source
+          if (Test-Path "SpecialSkins.csi") {
+            Move-Item -Path "SpecialSkins.csi" -Destination $out -Force
+          }
+
+          if (-not (Test-Path $out)) {
+            Get-ChildItem -Path "sb" -Filter "*.log" -Recurse | ForEach-Object { Get-Content $_.FullName }
+            throw "Compilation failed: SpecialSkins.csi was not generated!"
+          }
+
+          Copy-Item "SpecialSkins.fxt" -Destination "dist/SpecialSkins.fxt" -Force
+          Get-ChildItem "dist"
 
       - name: Upload Compiled CLEO Mod
         uses: actions/upload-artifact@v4
